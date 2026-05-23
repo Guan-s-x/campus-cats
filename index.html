@@ -1,0 +1,481 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>🐾 校园猫谱 · 流浪猫协会</title>
+    <script src="https://unpkg.com/@supabase/supabase-js@2"></script>
+    <script src="https://unpkg.com/vis-network@9.1.6/dist/vis-network.min.js"></script>
+    <link href="https://unpkg.com/vis-network@9.1.6/dist/vis-network.min.css" rel="stylesheet" />
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif;
+            background: #f9f3ea;
+            background-image: radial-gradient(circle at 10% 20%, rgba(255,200,150,0.15) 0%, transparent 40%),
+                              radial-gradient(circle at 80% 70%, rgba(180,210,255,0.15) 0%, transparent 40%);
+            color: #4a3f35;
+            min-height: 100vh;
+            padding: 20px;
+        }
+        .container { max-width: 1100px; margin: 0 auto; }
+        header { text-align: center; margin-bottom: 30px; position: relative; }
+        header h1 { font-size: 2.8rem; color: #d68b6c; letter-spacing: 2px; }
+        header p { color: #9b8c7c; margin-top: 5px; }
+        .admin-area { position: absolute; top: 10px; right: 10px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+        .admin-area button {
+            background: #e7d7c4; border: none; padding: 8px 16px; border-radius: 20px;
+            cursor: pointer; font-weight: 500; transition: 0.2s; color: #5c4a3a;
+        }
+        .admin-area button:hover { background: #d9c5ae; }
+        .admin-badge { background: #d68b6c; color: white; padding: 4px 12px; border-radius: 20px; font-size: 0.8rem; font-weight: bold; display: none; }
+        .form-card {
+            background: rgba(255,255,255,0.85); backdrop-filter: blur(10px);
+            border-radius: 28px; padding: 25px 30px; margin-bottom: 30px;
+            box-shadow: 0 15px 35px rgba(0,0,0,0.08); border: 1px solid rgba(255,255,255,0.7); display: none;
+        }
+        .form-card.visible { display: block; }
+        .form-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 15px; }
+        .form-group { display: flex; flex-direction: column; gap: 5px; }
+        .form-group.full-width { grid-column: 1 / -1; }
+        label { font-weight: 600; color: #7b6859; font-size: 0.9rem; }
+        input, select, textarea {
+            padding: 12px 15px; border: 1px solid #e4d5c4; border-radius: 18px;
+            background: #fffdf9; font-size: 1rem; transition: 0.2s; font-family: inherit;
+        }
+        input:focus, select:focus, textarea:focus { outline: none; border-color: #d68b6c; box-shadow: 0 0 0 3px rgba(214,139,108,0.2); }
+        .checkbox-group { display: flex; gap: 20px; align-items: center; }
+        button {
+            background: #d68b6c; color: white; border: none; padding: 12px 28px;
+            border-radius: 30px; font-weight: 600; cursor: pointer; transition: 0.2s;
+            box-shadow: 0 8px 15px rgba(214,139,108,0.3); display: inline-flex; align-items: center; gap: 8px;
+        }
+        button:hover { background: #c27a5a; transform: translateY(-2px); }
+        button.secondary { background: #b0a090; }
+        button.danger { background: #c97b7b; }
+        .cat-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 20px; }
+        .cat-card {
+            background: rgba(255,255,255,0.85); backdrop-filter: blur(10px);
+            border-radius: 24px; padding: 18px; box-shadow: 0 10px 25px rgba(0,0,0,0.06);
+            border: 1px solid rgba(255,255,255,0.8); transition: 0.2s; cursor: pointer;
+        }
+        .cat-card:hover { transform: translateY(-5px); }
+        .cat-emoji { font-size: 3.5rem; text-align: center; }
+        .cat-name { font-size: 1.5rem; font-weight: 700; text-align: center; color: #6b5443; }
+        .status-badge { display: inline-block; padding: 4px 14px; border-radius: 20px; font-size: 0.8rem; font-weight: 600; margin: 8px auto; }
+        .alive { background: #d4edc9; color: #3a5a2a; }
+        .deceased { background: #f7e0e0; color: #8b4a4a; }
+        .admin-actions { display: flex; gap: 8px; justify-content: center; margin-top: 12px; flex-wrap: wrap; }
+        .admin-actions button { padding: 6px 14px; font-size: 0.8rem; border-radius: 20px; }
+        .modal {
+            display: none; position: fixed; top:0; left:0; width:100%; height:100%;
+            background: rgba(0,0,0,0.5); backdrop-filter: blur(4px);
+            align-items: center; justify-content: center; z-index: 1000;
+        }
+        .modal.active { display: flex; }
+        .modal-content {
+            background: white; border-radius: 30px; max-width: 650px; width: 90%;
+            max-height: 85vh; overflow-y: auto; padding: 30px; position: relative;
+            box-shadow: 0 25px 50px rgba(0,0,0,0.2);
+        }
+        .close-modal { position: absolute; top:15px; right:20px; font-size:1.8rem; background: none; border: none; cursor: pointer; color: #b5836e; }
+        .photo-gallery { display: flex; flex-wrap: wrap; gap: 10px; margin: 15px 0; }
+        .photo-item { width: 100px; height: 100px; border-radius: 16px; overflow: hidden; background: #f0e4d5; position: relative; }
+        .photo-item img { width: 100%; height: 100%; object-fit: cover; }
+        .delete-photo-btn {
+            position: absolute; top:4px; right:4px; background: rgba(200,80,80,0.8);
+            color: white; border: none; border-radius: 50%; width:24px; height:24px;
+            cursor: pointer; display: none;
+        }
+        .photo-item:hover .delete-photo-btn { display: block; }
+        .upload-area { border: 2px dashed #d68b6c; border-radius: 20px; padding: 20px; text-align: center; color: #b5836e; margin: 15px 0; cursor: pointer; }
+        .relation-graph { width: 100%; height: 300px; border: 1px solid #ecd9c6; border-radius: 20px; margin: 15px 0; }
+        .relation-editor { background: #fef9f3; border-radius: 18px; padding: 15px; margin: 10px 0; }
+        .relation-row { display: flex; gap: 10px; align-items: center; margin: 8px 0; flex-wrap: wrap; }
+        footer { text-align: center; margin-top: 30px; color: #c0b09c; }
+    </style>
+</head>
+<body>
+<div class="container">
+    <header>
+        <h1>🐱 校园猫谱</h1>
+        <p>记录每一只小生命的故事 · 流浪猫关爱协会</p>
+        <div class="admin-area">
+            <span class="admin-badge" id="adminBadge">🔑 管理员</span>
+            <button id="adminLoginBtn">🔒 管理员登录</button>
+            <button id="adminLogoutBtn" style="display:none;">退出</button>
+        </div>
+    </header>
+
+    <div class="form-card" id="formCard">
+        <h2 id="formTitle">✨ 登记新猫咪</h2>
+        <form id="catForm">
+            <input type="hidden" id="editId">
+            <div class="form-grid">
+                <div class="form-group"><label>🐈 名字 *</label><input type="text" id="name" required></div>
+                <div class="form-group"><label>🎨 花色</label><input type="text" id="color"></div>
+                <div class="form-group"><label>📍 常出没</label><input type="text" id="location"></div>
+                <div class="form-group">
+                    <label>💚 状态</label>
+                    <select id="status"><option value="alive">在世</option><option value="deceased">已离世</option></select>
+                </div>
+                <div class="form-group" id="deathDateGroup" style="display:none;">
+                    <label>🕊️ 离世日期</label><input type="date" id="deathDate">
+                </div>
+                <div class="form-group checkbox-group">
+                    <label><input type="checkbox" id="neutered"> ✂️ 已绝育</label>
+                    <label><input type="checkbox" id="vaccinated"> 💉 已打疫苗</label>
+                </div>
+                <div class="form-group full-width">
+                    <label>📝 简介</label><textarea id="description" rows="2"></textarea>
+                </div>
+            </div>
+            <div style="display:flex; gap:15px; margin-top:20px; justify-content:center;">
+                <button type="submit" id="submitBtn">➕ 添加猫咪</button>
+                <button type="button" id="cancelEditBtn" class="secondary" style="display:none;">取消编辑</button>
+            </div>
+        </form>
+    </div>
+
+    <h2 style="margin-bottom:20px; color:#b5836e;">📋 猫咪档案 (<span id="catCount">0</span>)</h2>
+    <div class="cat-grid" id="catGrid"><p style="color:#baaa94;grid-column:1/-1;text-align:center;">加载中...</p></div>
+    <footer>数据云端同步 · 管理员可编辑 · 流浪猫关爱协会</footer>
+</div>
+
+<div class="modal" id="catModal">
+    <div class="modal-content">
+        <button class="close-modal" id="closeModalBtn">&times;</button>
+        <div id="modalContent"></div>
+    </div>
+</div>
+
+<!-- 照片灯箱 -->
+<div id="lightbox" style="display:none; position:fixed; top:0; left:0; width:100%; height:100%; background:rgba(0,0,0,0.9); z-index:9999; align-items:center; justify-content:center; flex-direction:column;" onclick="this.style.display='none'">
+    <img id="lightboxImg" src="" style="max-width:95%; max-height:85vh; border-radius:16px; object-fit:contain;">
+    <p style="color:#ccc; margin-top:12px; font-size:0.9rem;">📱 长按图片即可保存</p>
+</div>
+
+<script>
+    // ========== 配置区 ==========
+    const SUPABASE_URL = 'https://lwovncemtzvnyjjwfrhf.supabase.co';
+    const SUPABASE_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Imx3b3ZuY2VtdHp2bnlqandmcmhmIiwicm9sZSI6ImFub24iLCJpYXQiOjE3Nzk0OTY1MzYsImV4cCI6MjA5NTA3MjUzNn0.XyTvUbX0rr8iKNPHgTXAftifEN31e8Mi7_zjM9E2O0A';
+    const ADMIN_PASSWORD = 'catlove123';
+    // ============================
+
+    const supabaseClient = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+    let isAdmin = false;
+    let allCats = [];
+    let allRelations = [];
+
+    async function loadData() {
+        const { data: catsData } = await supabaseClient.from('cats').select('*').order('created_at', { ascending: false });
+        const { data: relData } = await supabaseClient.from('cat_relations').select('*');
+        allCats = catsData || [];
+        allRelations = relData || [];
+        renderCats();
+    }
+
+    async function saveCat(catData) {
+        if (catData.id) {
+            await supabaseClient.from('cats').update(catData).eq('id', catData.id);
+        } else {
+            await supabaseClient.from('cats').insert(catData);
+        }
+        await loadData();
+    }
+
+    async function deleteCat(id) {
+        // 先删除该猫咪的所有照片
+        const cat = allCats.find(c => c.id === id);
+        if (cat && cat.images && cat.images.length > 0) {
+            const paths = cat.images.map(url => {
+                const parts = url.split('/');
+                return parts.slice(parts.indexOf('cat-photos')).join('/');
+            });
+            await supabaseClient.storage.from('cat-photos').remove(paths);
+        }
+        await supabaseClient.from('cats').delete().eq('id', id);
+        await supabaseClient.from('cat_relations').delete().or(`cat_id.eq.${id},related_cat_id.eq.${id}`);
+        await loadData();
+    }
+
+    async function saveRelation(relData) {
+        await supabaseClient.from('cat_relations').insert(relData);
+        await loadData();
+    }
+
+    async function deleteRelation(id) {
+        await supabaseClient.from('cat_relations').delete().eq('id', id);
+        await loadData();
+    }
+
+        async function uploadPhoto(file, catId) {
+        const ext = file.name.split('.').pop();
+        const cleanName = `${Date.now()}.${ext}`;
+        const fileName = `${catId}/${cleanName}`;
+        const { data, error } = await supabaseClient.storage.from('cat-photos').upload(fileName, file, {
+            cacheControl: '3600',
+            upsert: false
+        });
+        if (error) throw error;
+        const { data: urlData } = supabaseClient.storage.from('cat-photos').getPublicUrl(fileName);
+        return urlData.publicUrl;
+    }
+
+    async function deletePhoto(url) {
+    const parts = url.split('/');
+    const path = parts.slice(parts.indexOf('cat-photos')).join('/');
+    await supabaseClient.storage.from('cat-photos').remove([path]);
+}
+
+    function getCatEmoji(color) {
+        const c = (color||'').toLowerCase();
+        if (c.includes('橘')||c.includes('橙')||c.includes('黄')) return '🐈';
+        if (c.includes('黑')) return '🐈‍⬛';
+        if (c.includes('白')) return '🐱';
+        if (c.includes('三花')||c.includes('花')) return '😺';
+        return '🐱';
+    }
+
+    function escapeHtml(text) {
+        return String(text).replace(/[&<>"']/g, m => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#039;'}[m]));
+    }
+
+    function renderCats() {
+        document.getElementById('catCount').textContent = allCats.length;
+        const grid = document.getElementById('catGrid');
+        if (!allCats.length) {
+            grid.innerHTML = '<p style="color:#baaa94;grid-column:1/-1;text-align:center;">还没有猫咪记录 🐾</p>';
+            return;
+        }
+        grid.innerHTML = allCats.map(cat => `
+            <div class="cat-card" data-id="${cat.id}">
+                ${cat.images && cat.images.length > 0
+                    ? `<div class="cat-emoji"><img src="${cat.images[0]}" alt="${escapeHtml(cat.name)}" style="width:80px;height:80px;border-radius:50%;object-fit:cover;" loading="lazy"></div>`
+                    : `<div class="cat-emoji">${getCatEmoji(cat.color)}</div>`
+                }
+                <div class="cat-name">${escapeHtml(cat.name)}</div>
+                <div style="text-align:center"><span class="status-badge ${cat.status==='alive'?'alive':'deceased'}">${cat.status==='alive'?'在世':'已离世'}</span></div>
+                ${isAdmin ? `<div class="admin-actions">
+                    <button class="edit-btn" data-id="${cat.id}">✏️ 编辑</button>
+                    <button class="delete-btn danger" data-id="${cat.id}">🗑️ 删除</button>
+                </div>` : ''}
+            </div>
+        `).join('');
+
+        document.querySelectorAll('.cat-card').forEach(card => {
+            card.addEventListener('click', e => {
+                if (e.target.closest('button')) return;
+                openModal(Number(card.dataset.id));
+            });
+        });
+        if (isAdmin) {
+            document.querySelectorAll('.edit-btn').forEach(b => b.addEventListener('click', e => { e.stopPropagation(); editCat(Number(b.dataset.id)); }));
+            document.querySelectorAll('.delete-btn').forEach(b => b.addEventListener('click', e => {
+                e.stopPropagation();
+                if (confirm('确定删除？')) deleteCat(Number(b.dataset.id));
+            }));
+        }
+    }
+
+    function editCat(id) {
+        const cat = allCats.find(c => c.id === id);
+        if (!cat) return;
+        document.getElementById('editId').value = cat.id;
+        document.getElementById('name').value = cat.name;
+        document.getElementById('color').value = cat.color;
+        document.getElementById('location').value = cat.location;
+        document.getElementById('status').value = cat.status;
+        document.getElementById('deathDate').value = cat.death_date;
+        document.getElementById('neutered').checked = cat.neutered;
+        document.getElementById('vaccinated').checked = cat.vaccinated;
+        document.getElementById('description').value = cat.description;
+        document.getElementById('deathDateGroup').style.display = cat.status === 'deceased' ? 'flex' : 'none';
+        document.getElementById('submitBtn').textContent = '💾 保存修改';
+        document.getElementById('formTitle').textContent = '✏️ 编辑猫咪信息';
+        document.getElementById('cancelEditBtn').style.display = 'inline-flex';
+        document.getElementById('formCard').classList.add('visible');
+        document.getElementById('formCard').scrollIntoView({ behavior:'smooth' });
+    }
+
+    document.getElementById('catForm').addEventListener('submit', async e => {
+        e.preventDefault();
+        const id = document.getElementById('editId').value;
+        const catData = {
+            name: document.getElementById('name').value.trim(),
+            color: document.getElementById('color').value.trim(),
+            location: document.getElementById('location').value.trim(),
+            status: document.getElementById('status').value,
+            death_date: document.getElementById('status').value === 'deceased' ? document.getElementById('deathDate').value : '',
+            neutered: document.getElementById('neutered').checked,
+            vaccinated: document.getElementById('vaccinated').checked,
+            description: document.getElementById('description').value.trim(),
+        };
+        if (id) catData.id = Number(id);
+        else catData.images = [];
+        if (!catData.name) { alert('请填写名字'); return; }
+        await saveCat(catData);
+        resetForm();
+    });
+
+    function resetForm() {
+        document.getElementById('catForm').reset();
+        document.getElementById('editId').value = '';
+        document.getElementById('submitBtn').textContent = '➕ 添加猫咪';
+        document.getElementById('formTitle').textContent = '✨ 登记新猫咪';
+        document.getElementById('cancelEditBtn').style.display = 'none';
+        document.getElementById('deathDateGroup').style.display = 'none';
+    }
+
+    document.getElementById('cancelEditBtn').addEventListener('click', resetForm);
+    document.getElementById('status').addEventListener('change', function() {
+        document.getElementById('deathDateGroup').style.display = this.value === 'deceased' ? 'flex' : 'none';
+    });
+
+    function openModal(catId) {
+        const cat = allCats.find(c => c.id === catId);
+        if (!cat) return;
+        const relations = allRelations.filter(r => r.cat_id === catId || r.related_cat_id === catId);
+        const images = cat.images || [];
+
+        let html = `
+            <h2 style="text-align:center;">${escapeHtml(cat.name)}</h2>
+            <div style="text-align:center;"><span class="status-badge ${cat.status==='alive'?'alive':'deceased'}">${cat.status==='alive'?'在世':'已离世'}</span></div>
+            <div style="background:#fef9f3; border-radius:18px; padding:15px; margin:15px 0;">
+                <p><strong>🎨 花色：</strong>${escapeHtml(cat.color||'未知')}</p>
+                <p><strong>📍 常出没：</strong>${escapeHtml(cat.location||'不详')}</p>
+                <p><strong>✂️ 绝育：</strong>${cat.neutered?'✅ 已绝育':'❌ 未绝育'}</p>
+                <p><strong>💉 疫苗：</strong>${cat.vaccinated?'✅ 已接种':'❌ 未接种'}</p>
+                ${cat.status==='deceased' && cat.death_date ? `<p><strong>🕊️ 离世日期：</strong>${cat.death_date}</p>` : ''}
+                ${cat.description ? `<p><strong>📝 简介：</strong>${escapeHtml(cat.description)}</p>` : ''}
+            </div>
+            <h3>📸 照片 (${images.length})</h3>
+            <div class="photo-gallery">${images.map((img,i) => `
+                <div class="photo-item" style="cursor:pointer;" onclick="document.getElementById('lightboxImg').src='${img}';document.getElementById('lightbox').style.display='flex';">
+                    <img src="${img}" alt="照片" loading="lazy">
+                    ${isAdmin ? `<button class="delete-photo-btn" data-idx="${i}">×</button>` : ''}
+                </div>
+            `).join('') || '<p style="color:#baaa94;">暂无照片</p>'}</div>
+            ${isAdmin ? `<div class="upload-area" id="uploadTrigger"><p>📤 点击上传照片（原图直传，秒加载）</p><input type="file" id="photoInput" accept="image/*" style="display:none;"></div>` : ''}
+            <h3>🕸️ 关系网络</h3>
+            <div class="relation-graph" id="relationGraph"></div>
+            ${isAdmin ? `
+            <div class="relation-editor">
+                <h4>➕ 添加关系</h4>
+                <div class="relation-row">
+                    <select id="relationCat"><option value="">选择猫咪</option>${allCats.filter(c => c.id !== catId).map(c => `<option value="${c.id}">${escapeHtml(c.name)}</option>`).join('')}</select>
+                    <select id="relationType">
+                        <option value="亲缘">亲缘</option><option value="朋友">朋友</option>
+                        <option value="上下级">上下级</option><option value="情侣">情侣</option>
+                        <option value="喜欢">喜欢</option><option value="讨厌">讨厌</option>
+                    </select>
+                    <button id="addRelationBtn">添加</button>
+                </div>
+                <h4>现有关系</h4>
+                <div id="existingRelations">${relations.map(r => {
+                    const relatedCat = allCats.find(c => c.id === (r.cat_id === catId ? r.related_cat_id : r.cat_id));
+                    const dir = r.cat_id === catId ? '→' : '←';
+                    return `<div class="relation-row">
+                        <span>${escapeHtml(cat.name)} ${dir} ${escapeHtml(relatedCat?.name||'未知')} : ${r.relation_type}</span>
+                        <button class="danger delete-rel-btn" data-id="${r.id}">删除</button>
+                    </div>`;
+                }).join('')}</div>
+            </div>` : ''}
+        `;
+        document.getElementById('modalContent').innerHTML = html;
+        document.getElementById('catModal').classList.add('active');
+
+        // 渲染关系图
+        setTimeout(() => {
+            const container = document.getElementById('relationGraph');
+            if (!container) return;
+            const nodes = [{ id: catId, label: cat.name, color: '#d68b6c' }];
+            const edges = [];
+            const addedIds = new Set([catId]);
+            relations.forEach(r => {
+                const otherId = r.cat_id === catId ? r.related_cat_id : r.cat_id;
+                const otherCat = allCats.find(c => c.id === otherId);
+                if (!addedIds.has(otherId)) {
+                    nodes.push({ id: otherId, label: otherCat?.name||'?', color: '#b0a090' });
+                    addedIds.add(otherId);
+                }
+                edges.push({
+                    from: r.cat_id, to: r.related_cat_id,
+                    label: r.relation_type,
+                    arrows: 'to',
+                    color: { color: r.relation_type==='讨厌'?'#c97b7b':'#8bab8b' }
+                });
+            });
+            new vis.Network(container, { nodes: new vis.DataSet(nodes), edges: new vis.DataSet(edges) }, {
+                physics: { solver: 'forceAtlas2Based' }
+            });
+        }, 100);
+
+        // 管理员操作
+        if (isAdmin) {
+            document.getElementById('uploadTrigger')?.addEventListener('click', () => document.getElementById('photoInput').click());
+            document.getElementById('photoInput')?.addEventListener('change', async e => {
+                if (!e.target.files.length) return;
+                const file = e.target.files[0];
+                try {
+                    const url = await uploadPhoto(file, catId);
+                    cat.images = [...(cat.images||[]), url];
+                    await supabaseClient.from('cats').update({ images: cat.images }).eq('id', catId);
+                    await loadData();
+                    openModal(catId);
+                } catch (err) {
+                    alert('上传失败：' + err.message);
+                }
+            });
+            document.querySelectorAll('.delete-photo-btn').forEach(b => b.addEventListener('click', async e => {
+                e.stopPropagation();
+                const idx = Number(b.dataset.idx);
+                const url = cat.images[idx];
+                try {
+                    await deletePhoto(url);
+                } catch (err) {
+                    console.log('删除文件失败（可能已删除）:', err.message);
+                }
+                cat.images.splice(idx, 1);
+                await supabaseClient.from('cats').update({ images: cat.images }).eq('id', catId);
+                await loadData();
+                openModal(catId);
+            }));
+            document.getElementById('addRelationBtn')?.addEventListener('click', async () => {
+                const relatedId = Number(document.getElementById('relationCat').value);
+                const type = document.getElementById('relationType').value;
+                if (!relatedId || !type) return alert('请选择猫咪和关系');
+                await saveRelation({ cat_id: catId, related_cat_id: relatedId, relation_type: type });
+                openModal(catId);
+            });
+            document.querySelectorAll('.delete-rel-btn').forEach(b => b.addEventListener('click', async e => {
+                e.stopPropagation();
+                await deleteRelation(Number(b.dataset.id));
+                openModal(catId);
+            }));
+        }
+    }
+
+    document.getElementById('closeModalBtn').addEventListener('click', () => document.getElementById('catModal').classList.remove('active'));
+    document.getElementById('catModal').addEventListener('click', e => { if (e.target === document.getElementById('catModal')) document.getElementById('catModal').classList.remove('active'); });
+
+    document.getElementById('adminLoginBtn').addEventListener('click', () => {
+        const pw = prompt('请输入管理员密码：');
+        if (pw === ADMIN_PASSWORD) { isAdmin = true; updateAdminUI(); }
+        else if (pw !== null) alert('密码错误');
+    });
+    document.getElementById('adminLogoutBtn').addEventListener('click', () => { isAdmin = false; updateAdminUI(); });
+
+    function updateAdminUI() {
+        document.getElementById('adminBadge').style.display = isAdmin ? 'inline-block' : 'none';
+        document.getElementById('adminLoginBtn').style.display = isAdmin ? 'none' : 'inline-block';
+        document.getElementById('adminLogoutBtn').style.display = isAdmin ? 'inline-block' : 'none';
+        document.getElementById('formCard').classList.toggle('visible', isAdmin);
+        if (!isAdmin) resetForm();
+        renderCats();
+    }
+
+    loadData();
+</script>
+</body>
+</html>
